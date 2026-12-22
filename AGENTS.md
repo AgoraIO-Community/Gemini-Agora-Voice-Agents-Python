@@ -19,11 +19,14 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Use [ARCHITECTURE.md](./ARCHITECTURE.md) for system-level request flow.
 - For layout and responsibilities inside `web/` vs `server/`, use [docs/ai/L1/03_code_map.md](docs/ai/L1/03_code_map.md) and [docs/ai/L1/02_architecture.md](docs/ai/L1/02_architecture.md).
 
-## Preview configuration
+## v3 configuration
 
-Use the published Agora Agent Kit SDK v2.11.0. Gemini TTS shares the ASR/LLM Google key and uses the
-`gemini-live` gate. See README for `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`, and
-`GEMINI_TTS_STYLE`. Use the model ID `gemini-3.8-flash-tts`.
+Use the published Agora Agents SDK for Python, pinned to `agora-agents==3.0.0b1`.
+The Gemini STT, LLM and TTS stages are GA on v3 with a BYOK `GOOGLE_API_KEY`; no `agora-feature`
+gate is used. Keep the STT model on `gemini-3.5-transcribe-live`: `gemini-transcribe-live-1` is
+early access and ephemeral-only. See README for `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`, and
+`GEMINI_TTS_STYLE`. Use the model ID `gemini-3.8-flash-tts`. Instructions must not contain
+angle-bracket tags; performance cues use square brackets.
 
 ## Current System Shape
 
@@ -31,7 +34,7 @@ Use the published Agora Agent Kit SDK v2.11.0. Gemini TTS shares the ASR/LLM Goo
 - Backend: Python FastAPI in `server`
 - Web API facade: Next rewrites in `web/next.config.ts`
 - Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`
-- Default agent config: GeminiSTT ( `GOOGLE_API_KEY`) → Gemini `gemini-3.6-flash` → Gemini TTS preview.
+- Default agent config: GeminiSTT `gemini-3.5-transcribe-live` (`GOOGLE_API_KEY`) → Gemini `gemini-3.6-flash` → Gemini TTS `gemini-3.8-flash-tts`, on the v3 API.
 
 ## Supported Modes
 
@@ -194,7 +197,7 @@ The prompt describes the Gemini ASR/LLM/TTS pipeline and the session's selected
 voice and model. It permits occasional performance cues. The transcript view
 hides only known cues in agent messages (including incomplete streaming cues);
 raw toolkit events and TTS input remain unchanged. Streaming cue interpretation
-by the preview TTS has not been verified.
+by the TTS has not been verified.
 
 The transcript header includes a **Show cues** toggle, off by default. It changes
 only rendered agent text and never modifies TTS input or raw transcript events.

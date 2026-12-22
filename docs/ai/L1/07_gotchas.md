@@ -47,7 +47,7 @@ Until stale copies reappear elsewhere, prefer code + `docs/ai/` as the source of
 
 ## One Token String, Concrete UID
 
-The quickstart deliberately uses `generate_convo_ai_token` for both RTC and RTM to keep setup simple. That only works after FastAPI has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
+The quickstart deliberately uses one `generate_client_token` token for both RTC and RTM to keep setup simple. That only works after FastAPI has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
 
 ## FastAPI Agent Is a Module-Level Singleton (and Holds Sessions)
 
@@ -72,7 +72,15 @@ The fake server replaces `Agent` with `FakeAgent` and is started by `verify:loca
 
 ## Server-Side Agent Flags
 
-RTM delivery, tool enablement, metrics, error messages, and data channel settings belong in `server/src/agent.py`. The browser only consumes the resulting events; it should not invent server-side agent parameters.
+Agent configuration belongs in `server/src/agent.py`. The browser only consumes the resulting events; it should not invent server-side agent parameters. v3 rejects the v2 `enable_rtm`, `data_channel`, `enable_metrics`, `enable_error_message`, and `expires_in` fields: RTM is always on, `audio_scenario` is a session option, and the session limit is `max_duration`.
+
+## Keep Gemini STT on the GA Model
+
+`gemini-3.5-transcribe-live` is GA on v3. `gemini-transcribe-live-1` and `gemini-transcribe-1` are early access and only work on ephemeral sessions with an `agora-feature` header. Use `language_hints`; `language_codes` is deprecated.
+
+## No Angle Brackets in Instructions
+
+The v3 API does not accept angle-bracket tags such as `<laugh>` in agent instructions. The prompt writes performance cues in square brackets (`[laugh]`, `[breath]`, `[sigh]`, `[short pause]`), which the transcript view already hides.
 
 ## No `Co-Authored-By` in Commit Messages
 

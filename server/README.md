@@ -76,7 +76,7 @@ agora project use my-first-voice-agent
 agora project env write .env.local
 ```
 
-**Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Its active pipeline is `GeminiSTT` (`gemini-3.5-transcribe-live`, preview) → Gemini (`gemini-3.6-flash`) → Gemini TTS preview (`gemini-3.8-flash-tts`). `GOOGLE_API_KEY` is used by both Gemini stages; no Gemini TTS service-account credentials are required. Sessions start through standard `AsyncAgora`.
+**Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Its active pipeline is `GeminiSTT` (`gemini-3.5-transcribe-live`) → Gemini (`gemini-3.6-flash`) → Gemini TTS (`gemini-3.8-flash-tts`), all GA on v3. `GOOGLE_API_KEY` is used by all three Gemini stages as a BYOK credential; no Gemini TTS service-account credentials are required. Sessions start as ephemeral v3 sessions through `AsyncAgora` at `https://agents.api.agora.io`.
 
 ### 2. Install Dependencies
 
@@ -141,11 +141,11 @@ The repo-level `bun run verify:local:fastapi` check exercises this FastAPI app t
 
 ## SDK
 
-This project uses the published `agora-agents==2.11.0` package (import `agora_agent`):
+This project uses the published `agora-agents==3.0.0b1` package (import `agora_agent`):
 - Package: `agora_agent`
 - Agent builder: `agora_agent.agentkit.Agent` with fluent `.with_llm()` / `.with_tts()` / `.with_stt()` API
-- Providers: preview `GeminiSTT`, Gemini, and managed `GeminiTTS`; `GOOGLE_API_KEY` is used by both Gemini stages
-- The standard `AsyncAgora` client routes requests through the Conversational AI gateway, using the `gemini-live` feature header for Gemini TTS preview sessions
-- Token: `agora_agent.agentkit.token.generate_convo_ai_token`
+- Providers: `GeminiSTT`, `Gemini`, and `GeminiTTS` from `agora_agent.agentkit.vendors`; `GOOGLE_API_KEY` is used by all three stages
+- The v3 `AsyncAgora` client starts ephemeral sessions on the v3 Platform API; no feature header is needed
+- Token: `agora_agent.generate_client_token` (RTC + RTM only)
 
-This demo uses the published Agora Agent Kit SDK v2.11.0. Gemini TTS is a preview provider; see the root README for model, voice, and style settings.
+This demo uses the published Agora Agents SDK 3.0.0b1. See the root README for model, voice, and style settings.

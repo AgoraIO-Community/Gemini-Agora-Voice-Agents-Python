@@ -20,7 +20,6 @@ FAKE_ENV = {
     "AGORA_APP_ID": "0123456789abcdef0123456789abcdef",
     "AGORA_APP_CERTIFICATE": "fedcba9876543210fedcba9876543210",
     "GOOGLE_API_KEY": "google-api-key",
-    "GOOGLE_TTS_CREDENTIALS_JSON": '{"type":"service_account"}',
 }
 
 
@@ -42,8 +41,8 @@ class FakeAgent:
         self.started = []
         self.stopped = []
 
-    async def start(self, channel_name, agent_uid, user_uid, output_audio_codec=None, tts_voice=None):
-        self.started.append((channel_name, agent_uid, user_uid, output_audio_codec))
+    async def start(self, channel_name, agent_uid, user_uid, tts_voice=None):
+        self.started.append((channel_name, agent_uid, user_uid))
         self.tts_voice = tts_voice
         return {
             "agent_id": f"fake-agent-{agent_uid}",

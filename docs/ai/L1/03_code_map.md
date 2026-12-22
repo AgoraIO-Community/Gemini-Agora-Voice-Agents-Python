@@ -80,7 +80,7 @@ server/                   # Python FastAPI backend
 | `web/scripts/verify-local-proxy.ts`                 | Smoke test: fake server + Next rewrites round-trip.                      |
 | `web/scripts/verify-local-fastapi.ts`               | Spawns `server/scripts/run_fake_server.py`, exercises full path.         |
 | `server/src/server.py`                              | FastAPI app, env loading, three routes, response envelope, error mapping.|
-| `server/src/agent.py`                               | `Agent` class — shared-key Google provider chain + preview async lifecycle. |
+| `server/src/agent.py`                               | `Agent` class — shared-key Google provider chain + v3 async lifecycle.       |
 | `server/scripts/run_fake_server.py`                 | Patches `server.agent` to `FakeAgent` for verification.                  |
 
 ## Module Boundaries

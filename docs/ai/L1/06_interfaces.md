@@ -14,7 +14,7 @@
 
 CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 
-`StartAgentRequest.parameters` is optional — the handler only reads `output_audio_codec` from it today.
+`StartAgentRequest` accepts `channelName`, `rtcUid`, `userUid`, and optional `ttsVoice`. The v2 `parameters.output_audio_codec` passthrough was removed: v3 has no equivalent.
 
 `get_config` treats missing, zero, and negative UIDs as "generate a random user UID" and returns the generated value. This keeps the single RTC+RTM token usable for RTM, where `0` is not a valid login subject.
 
@@ -53,7 +53,7 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
   "msg": "success",
   "data": {
     "app_id": "string",
-    "token": "string",          // built by generate_convo_ai_token, token_expire=3600
+    "token": "string",          // built by generate_client_token (RTC + RTM only), token_expire=3600
     "uid": "string",            // serialized number
     "channel_name": "string",
     "agent_uid": "string"
@@ -68,24 +68,26 @@ The same token grants RTC and RTM privileges.
 `server/src/agent.py` does not POST a hand-written JSON payload to Agora — it uses the SDK builder chain:
 
 ```python
-agent = (
-    AgoraAgent(...)
-    .with_stt(GeminiSTT(api_key=google_api_key, language_codes=["en-US"]))
+agora_agent = (
+    AgoraAgent(client=self.client, instructions=instructions, greeting=self.greeting,
+               turn_detection={...})  # flat v3 shape
+    .with_stt(GeminiSTT(api_key=google_api_key, model="gemini-3.5-transcribe-live",
+                        language_hints=["en-US"], custom_vocabulary=["Agora", "Gemini"],
+                        word_timestamp=False))
     .with_llm(Gemini(api_key=google_api_key, model="gemini-3.6-flash", ...))
     .with_tts(GeminiTTS(api_key=google_api_key, model="gemini-3.8-flash-tts", voice="Puck",
                         style="warm and reassuring"))
 )
 
 session = agora_agent.create_async_session(
-    client=self.client,
     channel=channel_name,
     agent_uid=str(agent_uid),
     remote_uids=[str(user_uid)],
-    enable_string_uid=False,
     idle_timeout=30,
-    expires_in=3600,
+    max_duration=3600,
+    audio_scenario="chorus",
 )
-agent_id = await session.start()
+agent_id = await session.start()  # the v3 session ID
 ```
 
 ## RTM Event Shapes (Client-Side)
@@ -94,7 +96,7 @@ agent_id = await session.start()
 
 - `TRANSCRIPT_UPDATED` — `{ uid, text, status, timestamp }[]`
 - `AGENT_STATE_CHANGED` — `AgentState`
-- `AGENT_METRICS` — `{ type, name, value, timestamp }`
+- `AGENT_METRICS` — `{ type, name, value, timestamp }` (not delivered on v3 sessions)
 - `MESSAGE_ERROR` — `{ module, code, message, send_ts }`
 - `MESSAGE_SAL_STATUS` — `{ status, timestamp }`
 - `AGENT_ERROR` — SDK error info
@@ -117,4 +119,4 @@ agent_id = await session.start()
 - [Managed Agent Config](L2/managed_agent_config.md) — Detailed field reference.
 - [Verification Scripts](L2/verification_scripts.md) — How the contracts above are enforced by local pre-ship checks.
 
-Optional server-only preview controls: `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`, `GEMINI_TTS_STYLE`. Defaults: `gemini-3.8-flash-tts`, `Puck`, `warm and reassuring`.
+Optional server-only TTS controls: `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`, `GEMINI_TTS_STYLE`. Defaults: `gemini-3.8-flash-tts`, `Puck`, `warm and reassuring`.
