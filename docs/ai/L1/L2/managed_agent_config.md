@@ -8,48 +8,39 @@ All managed agent configuration is in `server/src/agent.py`. The browser sends `
 
 ## The Agent Builder Chain
 
-The standard `AsyncAgora` client is constructed once. All three provider stages reuse `GOOGLE_API_KEY`; Gemini LLM and GeminiTTS are Google-backed rather than Agora-managed.
+The v3 `AsyncAgora` client is constructed once, with no area: the SDK defaults to the global host `https://agents.api.agora.io`. All three provider stages reuse `GOOGLE_API_KEY` as a BYOK credential; Gemini STT, LLM and TTS are Google-backed rather than Agora-managed. They are GA on v3, so no `agora-feature` header is sent.
 
 ```python
-from agora_agent import Area, AsyncAgora
+from agora_agent import AsyncAgora
 from agora_agent.agentkit import Agent as AgoraAgent
-from agora_agent.agentkit.preview import GeminiSTT
-from agora_agent.agentkit.vendors import Gemini
-from agora_agent.agentkit.preview import GeminiTTS
+from agora_agent.agentkit.vendors import Gemini, GeminiSTT, GeminiTTS
 
 self.client = AsyncAgora(
-    area=Area.US,
     app_id=self.app_id,
     app_certificate=self.app_certificate,
 )
 
 agora_agent = AgoraAgent(
     client=self.client,
-    instructions=ADA_PROMPT,
+    instructions=instructions,  # AGENT_PROMPT + current model and voice
     greeting=self.greeting,
-    failure_message="Please wait a moment.",
-    turn_detection={"language": "en-US", "config": {...}},
-    advanced_features={"enable_rtm": True, "enable_tools": True},
-    parameters={
-        "audio_scenario": "chorus",
-        "data_channel": "rtm",
-        "enable_error_message": True,
-        "enable_metrics": True,
+    turn_detection={
+        "language": "en-US",
+        "speech_threshold": 0.5,
+        "start_of_speech": {"type": "vad", "interrupt_duration_ms": 160, "prefix_padding_ms": 300},
+        "end_of_speech": {"type": "vad", "silence_duration_ms": 480},
     },
 ).with_stt(GeminiSTT(
     api_key=self.google_api_key,
-    language_codes=["en-US"],
+    model="gemini-3.5-transcribe-live",
+    language_hints=["en-US"],
     custom_vocabulary=["Agora", "Gemini"],
     word_timestamp=False,
 )).with_llm(Gemini(
     api_key=self.google_api_key,
     model="gemini-3.6-flash",
-    greeting_message=self.greeting,
     failure_message="Please wait a moment.",
     max_history=15,
-    max_output_tokens=1024,
-    temperature=0.7,
-    top_p=0.95,
 )).with_tts(GeminiTTS(
     api_key=self.google_api_key,
     model="gemini-3.8-flash-tts",
@@ -62,7 +53,7 @@ agora_agent = AgoraAgent(
 
 ### Change the prompt
 
-Edit the `ADA_PROMPT` string constant at the top of `agent.py`. Keep it concise — long prompts amplify LLM latency.
+Edit the `AGENT_PROMPT` string constant at the top of `agent.py`. Keep it concise — long prompts amplify LLM latency. Do not use angle-bracket tags such as `<laugh>`; write performance cues in square brackets.
 
 ### Change the greeting
 
@@ -70,7 +61,7 @@ Set `AGENT_GREETING` in `server/.env.local`, or change the inline fallback strin
 
 ### Change VAD
 
-Edit the `turn_detection` dict on `AgoraAgent`. The shape uses a `"config"` wrapper key with nested `start_of_speech` and `end_of_speech` blocks — do **not** use the deprecated flat `"start"`/`"end"` keys. Tuning notes:
+Edit the `turn_detection` dict on `AgoraAgent`. v3 uses a flat shape: `speech_threshold`, `start_of_speech`, and `end_of_speech` sit directly in the dict, and each boundary sets `"type": "vad"`. Do not use the v2 `"config"` wrapper, `"mode"`, or `"vad_config"` keys. Tuning notes:
 
 - `speech_threshold` — VAD activation sensitivity (0.0–1.0). Lower values trigger on quieter audio.
 - `interrupt_duration_ms` — minimum user speech before the agent yields. Lower = more responsive interruptions.
@@ -86,15 +77,15 @@ Gemini custom vocabulary and word timestamps are incompatible. Keep `word_timest
 ### Session-Level Tuning
 
 - `idle_timeout` (seconds) — drop to 15 for short demos.
-- `expires_in` (seconds) — keep aligned with `token_expire` in `get_config`.
+- `max_duration` (seconds) — keep aligned with `token_expire` in `get_config`; the SDK sends `lifecycle.max_duration_ms`.
+- `audio_scenario` — `"chorus"` for the web client, sent as `transport.audio_scenario`.
 - `agent_uid` — the UID the agent occupies in the channel; must match the value the browser expects.
-- `enable_string_uid` — `False` keeps UIDs numeric for both RTC and RTM. Flipping to `True` requires matching changes in the browser join path.
 
-`data_channel`, `enable_error_message`, and `enable_metrics` are session-level parameters but live in the `parameters=` dict on `AgoraAgent`, not in `create_async_session`.
+v3 has no `data_channel`, `enable_rtm`, `enable_metrics`, or `enable_error_message` switches. RTM is always on; agent metrics and error events are not delivered.
 
 ## Async Lifetime
 
-`Agent` is constructed once at module import (`agent = Agent()` in `server.py`). Every request reuses the same instance. `Agent.start` returns the new session metadata; `Agent.stop(agent_id)` ends the corresponding session.
+`Agent` is constructed once, lazily on the first `/startAgent` (`_get_agent()` in `server.py`). Every request reuses the same instance. `Agent.start` returns the new session metadata; `Agent.stop(agent_id)` ends the corresponding session.
 
 Do not hold per-request state on `Agent`. If you need correlation, use the returned `agent_id` and pass it through subsequent calls.
 
@@ -116,7 +107,7 @@ Do not hold per-request state on `Agent`. If you need correlation, use the retur
 
 The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAgent`.
 
-Stop removes the retained session and calls `session.stop()`. An unknown or repeated agent ID is treated as an idempotent no-op; the preview-provider flow never uses standalone `client.stop_agent`.
+Stop calls the retained session, or `client.stop_agent(agent_id)` when this worker has none. 404 and 409 `TaskNotRunning` / `TaskConflict` count as already stopped; a failed stop is raised and the session is kept for a retry.
 
 ## Verification
 
@@ -137,8 +128,9 @@ bun run verify:web:api
 | Routes return `500 Service not properly configured`    | Missing `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, or `GOOGLE_API_KEY`; `Agent()` raises `ValueError` at import and `agent` stays `None`. |
 | `400` from `/startAgent` on a valid request            | `Agent.start` raised `ValueError` — usually missing UID fields.         |
 | Agent joins but never speaks                           | `GOOGLE_API_KEY` missing/invalid or GeminiTTS voice settings changed incorrectly. |
-| Agent state stuck in `IDLE`                            | `enable_rtm` missing from `advanced_features` or RTM not subscribed yet. |
-| Transcript fragments arrive but no metrics             | `parameters.enable_metrics` not set.                                     |
+| Agent state stuck in `IDLE`                            | RTM not subscribed yet.                                                  |
+| Transcript fragments arrive but no metrics             | Expected: v3 sessions do not deliver agent metrics.                      |
+| Assistant only says "Please wait a moment."            | The Gemini LLM call failed, for example a Google key without credits.    |
 | Import error on `from agora_agent.agentkit import ...` | SDK version mismatch; `pip install -r server/requirements.txt`.          |
 
 ## See Also

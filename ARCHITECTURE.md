@@ -45,7 +45,7 @@ Frontend: POST /api/startAgent { channelName, rtcUid, userUid }
 User audio → RTC
   → GeminiSTT `gemini-3.5-transcribe-live`
   → Gemini `gemini-3.6-flash`
-  → Gemini TTS preview
+  → Gemini TTS `gemini-3.8-flash-tts` (ephemeral v3 session, BYOK)
   → Agent audio + RTM transcript events
   → UIKit transcript and visualizer in the web app
 ```
@@ -54,7 +54,7 @@ User audio → RTC
 
 ```
 Frontend: POST /api/stopAgent { agentId }
-  → Remove and stop retained session
+  → Stop retained session, or stop by session ID when this worker has none
   → Client cleans up RTC and RTM state
 ```
 
@@ -70,7 +70,7 @@ Frontend calls these as `/api/*`. Next rewrites those calls to `AGENT_BACKEND_UR
 
 ## Authentication
 
-Token007 (AccessToken2) is generated from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE`; the SDK handles Agora token generation and API auth through standard `AsyncAgora`. GeminiSTT and Gemini LLM reuse `GOOGLE_API_KEY`; Gemini TTS uses the same Google API key through the preview endpoint.
+Token007 (AccessToken2) RTC + RTM client tokens (no ConvoAI service) are generated from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE`; the SDK handles the agent token and API auth through the v3 `AsyncAgora` client. GeminiSTT, Gemini LLM and Gemini TTS reuse `GOOGLE_API_KEY` as a BYOK credential.
 
 ## Detailed Documentation
 

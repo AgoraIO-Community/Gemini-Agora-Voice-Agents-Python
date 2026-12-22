@@ -58,7 +58,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 - `FastAPI(title="...", version="2.0.0")`.
 - `CORSMiddleware` with `allow_origins=["*"]`, `allow_credentials=True`.
 - Reads `server/.env.local` then `server/.env` via `python-dotenv` at startup, resolved relative to `server/src/server.py`.
-- Constructs a single `Agent` instance at import time (`agent = Agent()`).
+- Constructs the `Agent` lazily on the first `/startAgent` (`_get_agent()`), so `/get_config` works without `GOOGLE_API_KEY`.
 - Routes registered on an `APIRouter`: `GET /get_config`, `POST /startAgent`, `POST /stopAgent`.
 - All responses use the envelope `{ "code": 0, "msg": "success", "data": ... }`.
 - Errors funnel through `_to_http_error` → `HTTPException` (`ValueError → 400`, `RuntimeError → 500`, else `500`).
@@ -67,19 +67,19 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 `server/src/agent.py`:
 
 - `get_config` treats missing, zero, and negative UIDs as "generate a usable UID" before minting an RTC+RTM token.
-- `Agent.start(channel_name, rtc_uid, user_uid)` uses the module-level `AsyncAgora` client, builds `AgoraAgent` from `agora-agents` (`agora_agent`), and creates an async session.
-- `Agent.stop(agent_id)` ends the session.
+- `Agent.start(channel_name, rtc_uid, user_uid, tts_voice)` uses the v3 `AsyncAgora` client (global host `https://agents.api.agora.io`), builds `AgoraAgent` from `agora-agents` (`agora_agent`), and starts an ephemeral v3 session whose ID is returned as `agent_id`.
+- `Agent.stop(agent_id)` stops the retained session, or calls `client.stop_agent(agent_id)` when there is none; already-stopped sessions count as success.
 
 ## Managed Agent Defaults (server/src/agent.py)
 
 | Stage | Vendor       | Config highlights                                                          |
 | ----- | ------------ | -------------------------------------------------------------------------- |
-| STT   | `GeminiSTT` | `gemini-3.5-transcribe-live`, `language_codes=["en-US"]`             |
-| LLM   | `Gemini`    | `model="gemini-3.6-flash"`, greeting/failure overrides, history settings      |
+| STT   | `GeminiSTT` | `gemini-3.5-transcribe-live`, `language_hints=["en-US"]`, custom vocabulary |
+| LLM   | `Gemini`    | `model="gemini-3.6-flash"`, `failure_message`, `max_history=15`             |
 | TTS | `GeminiTTS` | `gemini-3.8-flash-tts`, voice `Puck`, natural-language `style` |
-| VAD   | Agora        | Tunable `turn_detection` dict with start/end mode and timing thresholds    |
+| VAD   | Agora        | Flat v3 `turn_detection` dict: `start_of_speech` / `end_of_speech` with `type: "vad"` |
 
-Agent parameters: `data_channel="rtm"`, `enable_error_message=True`, `enable_metrics=True`. Advanced features: `{"enable_rtm": True, "enable_tools": True}`. Session options: `enable_string_uid=False`, `idle_timeout=30`, `expires_in=3600`.
+Session options: `idle_timeout=30`, `max_duration=3600`, `audio_scenario="chorus"`. There are no RTM, data-channel, metrics, or error-message switches: v3 rejects them. RTM is the only data channel and is always on; agent metrics and error events are not delivered.
 
 ## Why This Shape
 
@@ -106,7 +106,7 @@ The prompt describes the Gemini ASR/LLM/TTS pipeline and the session's selected
 voice and model. It permits occasional performance cues. The transcript view
 hides only known cues in agent messages (including incomplete streaming cues);
 raw toolkit events and TTS input remain unchanged. Streaming cue interpretation
-by the preview TTS has not been verified.
+by the TTS has not been verified.
 
 The transcript header includes a **Show cues** toggle, off by default. It changes
 only rendered agent text and never modifies TTS input or raw transcript events.
